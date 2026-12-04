@@ -31,9 +31,10 @@ The macOS app is built with Zig and Xcode:
 zig build -Demit-macos-app=false -Doptimize=ReleaseFast
 cd macos
 xcodebuild -project Ghostty.xcodeproj -scheme Ghostty -configuration ReleaseLocal \
-  CLANG_ENABLE_CODE_COVERAGE=NO SYMROOT=$PWD/build build
+  CLANG_ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO SYMROOT=$PWD/build build
 ```
 
 The app is then in `macos/build/ReleaseLocal/Ghostty.app`. Turning off code
 coverage matters: otherwise the app writes a `default.profraw` file into the
-current directory every time it runs.
+current directory every time it runs. Both settings are needed: with only the
+first one the app is still built with coverage.

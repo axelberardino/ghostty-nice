@@ -14,8 +14,9 @@ import SwiftUI
 /// Every window in a group owns one of these views. Only the selected window is
 /// on screen, so the view that is visible always belongs to the selected tab.
 final class CustomTabBarView: NSView {
-    /// Height of the bar in points. It matches the iTerm2 tab bar height.
-    static let height: CGFloat = 25
+    /// Height of the bar in points. iTerm2 is set to 25 points, but its bar looks
+    /// shorter than this one at the same value, so this one is a little smaller.
+    static let height: CGFloat = 22
 
     /// Horizontal space between a tab edge and its content.
     private static let tabInnerMargin: CGFloat = 8
