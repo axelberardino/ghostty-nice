@@ -535,6 +535,24 @@ extension Ghostty {
             )
         }
 
+        /// The color of the line between panes stacked on top of each other.
+        /// It falls back to `splitDividerColor` when the config does not set it.
+        var splitDividerHorizontalColor: Color {
+            guard let config = self.config else { return splitDividerColor }
+
+            var color: ghostty_config_color_s = .init()
+            let key = "split-divider-horizontal-color"
+            if !ghostty_config_get(config, &color, key, UInt(key.lengthOfBytes(using: .utf8))) {
+                return splitDividerColor
+            }
+
+            return .init(
+                red: Double(color.r) / 255,
+                green: Double(color.g) / 255,
+                blue: Double(color.b) / 255
+            )
+        }
+
         var quickTerminalPosition: QuickTerminalPosition {
             guard let config = self.config else { return .top }
             var v: UnsafePointer<Int8>?

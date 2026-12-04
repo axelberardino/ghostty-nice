@@ -1082,6 +1082,14 @@ palette: Palette = .{},
 /// Available since: 1.1.0
 @"split-divider-color": ?Color = null,
 
+/// The color of the horizontal split divider, the line between panes stacked
+/// on top of each other. If this is not set, `split-divider-color` is used.
+/// This lets the two kinds of dividers have different colors.
+/// Specified as either hex (`#RRGGBB` or `RRGGBB`) or a named X11 color.
+///
+/// macOS only.
+@"split-divider-horizontal-color": ?Color = null,
+
 /// Control when Ghostty preserves a zoomed split. Under normal circumstances,
 /// any operation that changes focus or layout of the split tree in a window
 /// will unzoom any zoomed split. This configuration allows you to control

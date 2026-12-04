@@ -69,7 +69,10 @@ private struct TerminalSplitSubtreeView: View {
                 }, set: {
                     action(.resize(.init(node: node, ratio: $0)))
                 }),
-                dividerColor: ghostty.config.splitDividerColor,
+                // A vertical split stacks panes, so its divider is a horizontal line.
+                dividerColor: split.direction == .vertical
+                    ? ghostty.config.splitDividerHorizontalColor
+                    : ghostty.config.splitDividerColor,
                 resizeIncrements: .init(width: 1, height: 1),
                 left: {
                     TerminalSplitSubtreeView(node: split.left, action: action)
