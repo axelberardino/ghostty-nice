@@ -13,6 +13,9 @@ class TitlebarTabsTahoeTerminalWindow: TransparentTitlebarTerminalWindow, NSTool
     /// the native tabs back into the menu bar.
     override var supportsUpdateAccessory: Bool { false }
 
+    /// This style manages the native tab bar itself, so it keeps it.
+    override var usesCustomTabBar: Bool { false }
+
     deinit {
         tabBarObserver = nil
     }

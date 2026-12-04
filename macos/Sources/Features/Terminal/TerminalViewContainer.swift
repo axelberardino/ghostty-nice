@@ -10,6 +10,15 @@ class TerminalViewContainer: NSView {
     private(set) var glassEffectView: NSView?
     private var derivedConfig: DerivedConfig?
 
+    /// Tab bar shown above the terminal, if the window uses the custom tab bar.
+    private(set) var tabBarView: NSView?
+
+    /// Pins the terminal to the top of the container while no tab bar is shown.
+    private var terminalTopToContainer: NSLayoutConstraint!
+
+    /// Pins the terminal under the tab bar while the tab bar is shown.
+    private var terminalTopToTabBar: NSLayoutConstraint?
+
     var windowThemeFrameView: NSView? {
         window?.contentView?.superview
     }
@@ -55,8 +64,9 @@ class TerminalViewContainer: NSView {
     private func setup() {
         addSubview(terminalView)
         terminalView.translatesAutoresizingMaskIntoConstraints = false
+        terminalTopToContainer = terminalView.topAnchor.constraint(equalTo: topAnchor)
         NSLayoutConstraint.activate([
-            terminalView.topAnchor.constraint(equalTo: topAnchor),
+            terminalTopToContainer,
             terminalView.leadingAnchor.constraint(equalTo: leadingAnchor),
             terminalView.bottomAnchor.constraint(equalTo: bottomAnchor),
             terminalView.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -72,6 +82,33 @@ class TerminalViewContainer: NSView {
     override func layout() {
         super.layout()
         updateGlassEffectTopInsetIfNeeded()
+    }
+
+    /// Places a tab bar above the terminal. The bar starts hidden. It sits inside
+    /// the window content and not in the titlebar, because AppKit resizes views in
+    /// the titlebar of a tabbed window to the height of its own tab bar.
+    func installTabBar(_ bar: NSView, height: CGFloat) {
+        guard tabBarView == nil else { return }
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.isHidden = true
+        addSubview(bar)
+        NSLayoutConstraint.activate([
+            // The safe area keeps the bar below a titlebar that overlaps the content.
+            bar.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
+            bar.leadingAnchor.constraint(equalTo: leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            bar.heightAnchor.constraint(equalToConstant: height),
+        ])
+        terminalTopToTabBar = terminalView.topAnchor.constraint(equalTo: bar.bottomAnchor)
+        tabBarView = bar
+    }
+
+    /// Shows or hides the tab bar. The terminal takes the space of a hidden bar.
+    func setTabBarVisible(_ visible: Bool) {
+        guard let tabBarView, tabBarView.isHidden == visible else { return }
+        tabBarView.isHidden = !visible
+        terminalTopToContainer.isActive = !visible
+        terminalTopToTabBar?.isActive = visible
     }
 
     func ghosttyConfigDidChange(_ config: Ghostty.Config, preferredBackgroundColor: NSColor?) {

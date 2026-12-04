@@ -38,6 +38,19 @@ class TerminalWindow: NSWindow {
     /// Sets up our tab context menu
     private var tabMenuObserver: NSObjectProtocol?
 
+    /// Redraws the custom tab bar when the app becomes active or inactive, since
+    /// inactive tabs are drawn dimmer.
+    private var appActiveObservers: [NSObjectProtocol] = []
+
+    /// The custom tab bar, if this window uses one. It lives at the top of the
+    /// content view, see ``TerminalViewContainer/installTabBar(_:height:)``.
+    private var customTabBarView: CustomTabBarView?
+
+    /// Whether this window replaces the native tab bar with ``CustomTabBarView``.
+    /// Window styles that place the native tab bar in the titlebar override this to
+    /// keep it, because they lay out and restyle that native bar themselves.
+    var usesCustomTabBar: Bool { styleMask.contains(.titled) }
+
     /// Handles inline tab title editing for this host window.
     private(set) lazy var tabTitleEditor = TabTitleEditor(
         hostWindow: self,
@@ -66,10 +79,18 @@ class TerminalWindow: NSWindow {
             guard tabColor != oldValue else { return }
             tabColorIndicator.rootView = TabColorIndicatorView(tabColor: tabColor)
             invalidateRestorableState()
+            Self.scheduleCustomTabBarRefresh()
         }
     }
 
     // MARK: NSWindow Overrides
+
+    override var contentView: NSView? {
+        didSet {
+            // A new content view needs the custom tab bar placed in it.
+            Self.scheduleCustomTabBarRefresh()
+        }
+    }
 
     override var toolbar: NSToolbar? {
         didSet {
@@ -171,6 +192,8 @@ class TerminalWindow: NSWindow {
         stackView.addArrangedSubview(resetZoomTabButton)
         tab.accessoryView = stackView
 
+        setupCustomTabBar()
+
         // Get our saved level
         level = UserDefaults.ghostty.value(forKey: Self.defaultLevelKey) as? NSWindow.Level ?? .normal
     }
@@ -181,12 +204,16 @@ class TerminalWindow: NSWindow {
     override var canBecomeMain: Bool { return true }
 
     override func sendEvent(_ event: NSEvent) {
-        if tabTitleEditor.handleMouseDown(event) {
-            return
-        }
+        // The inline title editor hit tests the native tab bar. With the custom tab
+        // bar the native one is hidden, so its hit tests would point at nothing.
+        if !usesCustomTabBar {
+            if tabTitleEditor.handleMouseDown(event) {
+                return
+            }
 
-        if tabTitleEditor.handleRightMouseDown(event) {
-            return
+            if tabTitleEditor.handleRightMouseDown(event) {
+                return
+            }
         }
 
         super.sendEvent(event)
@@ -196,17 +223,25 @@ class TerminalWindow: NSWindow {
         tabTitleEditor.finishEditing(commit: true)
         NotificationCenter.default.post(name: Self.terminalWillCloseNotification, object: self)
         super.close()
+
+        // AppKit removes the window from its tab group after this returns, so the
+        // remaining tabs are redrawn a moment later.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            Self.scheduleCustomTabBarRefresh()
+        }
     }
 
     override func becomeKey() {
         super.becomeKey()
         resetZoomTabButton.contentTintColor = .controlAccentColor
+        Self.scheduleCustomTabBarRefresh()
     }
 
     override func resignKey() {
         super.resignKey()
         resetZoomTabButton.contentTintColor = .secondaryLabelColor
         tabTitleEditor.finishEditing(commit: true)
+        Self.scheduleCustomTabBarRefresh()
     }
 
     override func becomeMain() {
@@ -229,7 +264,11 @@ class TerminalWindow: NSWindow {
 
     @discardableResult
     func beginInlineTabTitleEdit(for targetWindow: NSWindow) -> Bool {
-        tabTitleEditor.beginEditing(for: targetWindow)
+        // Inline editing places a text field over the native tab, which is hidden
+        // when the custom tab bar is used. Returning false makes callers fall back
+        // to the rename prompt.
+        guard !usesCustomTabBar else { return false }
+        return tabTitleEditor.beginEditing(for: targetWindow)
     }
 
     @objc private func renameTabFromContextMenu(_ sender: NSMenuItem) {
@@ -260,6 +299,9 @@ class TerminalWindow: NSWindow {
         // it. This has been verified to work on macOS 12 to 26
         if isTabBar(childViewController) {
             childViewController.identifier = Self.tabBarIdentifier
+            if usesCustomTabBar {
+                childViewController.isHidden = true
+            }
             tabBarDidAppear()
         }
     }
@@ -303,6 +345,8 @@ class TerminalWindow: NSWindow {
     }
 
     private func tabBarDidAppear() {
+        Self.scheduleCustomTabBarRefresh()
+
         // Remove our reset zoom accessory. For some reason having a SwiftUI
         // titlebar accessory causes our content view scaling to be wrong.
         // Removing it fixes it, we just need to remember to add it again later.
@@ -315,9 +359,73 @@ class TerminalWindow: NSWindow {
     }
 
     private func tabBarDidDisappear() {
+        Self.scheduleCustomTabBarRefresh()
+
         if styleMask.contains(.titled) {
             if titlebarAccessoryViewControllers.firstIndex(of: resetZoomAccessory) == nil {
                 addTitlebarAccessoryViewController(resetZoomAccessory)
+            }
+        }
+    }
+
+    // MARK: Custom Tab Bar
+
+    /// Whether a refresh of every custom tab bar is already queued.
+    private static var customTabBarRefreshScheduled = false
+
+    private func setupCustomTabBar() {
+        guard usesCustomTabBar else { return }
+
+        let view = CustomTabBarView(frame: NSRect(x: 0, y: 0, width: frame.width, height: CustomTabBarView.height))
+        view.hostWindow = self
+        customTabBarView = view
+
+        let center = NotificationCenter.default
+        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+            appActiveObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                Self.scheduleCustomTabBarRefresh()
+            })
+        }
+
+        refreshCustomTabBar()
+    }
+
+    /// Shows the custom tab bar when the window has two tabs or more, keeps the
+    /// native tab bar hidden, and redraws the tabs.
+    func refreshCustomTabBar() {
+        guard usesCustomTabBar, let customTabBarView else { return }
+
+        // AppKit can show its tab bar again when tabs change, so it is hidden on
+        // every refresh and not only when it is first added. A hidden titlebar
+        // accessory takes no height.
+        for controller in titlebarAccessoryViewControllers
+        where controller.identifier == Self.tabBarIdentifier && !controller.isHidden {
+            controller.isHidden = true
+        }
+
+        // The controller sets the content view after the window loads, and can
+        // replace it, so the bar is placed in whichever container is current.
+        guard let container = contentView as? TerminalViewContainer else { return }
+        if container.tabBarView !== customTabBarView {
+            customTabBarView.removeFromSuperview()
+            container.installTabBar(customTabBarView, height: CustomTabBarView.height)
+        }
+
+        let tabCount = tabGroup?.windows.count ?? 1
+        container.setTabBarVisible(tabCount >= 2)
+        customTabBarView.needsDisplay = true
+    }
+
+    /// Queues one refresh of the custom tab bar of every terminal window. A tab bar
+    /// shows the titles, colors and shortcuts of all tabs in its group, so a change
+    /// to any tab redraws all of them. Calls in the same run loop turn share one refresh.
+    static func scheduleCustomTabBarRefresh() {
+        guard !customTabBarRefreshScheduled else { return }
+        customTabBarRefreshScheduled = true
+        DispatchQueue.main.async {
+            customTabBarRefreshScheduled = false
+            for window in NSApp.windows {
+                (window as? TerminalWindow)?.refreshCustomTabBar()
             }
         }
     }
@@ -326,6 +434,8 @@ class TerminalWindow: NSWindow {
 
     var keyEquivalent: String? {
         didSet {
+            Self.scheduleCustomTabBarRefresh()
+
             // When our key equivalent is set, we must update the tab label.
             guard let keyEquivalent else {
                 keyEquivalentLabel.attributedStringValue = NSAttributedString()
@@ -394,6 +504,7 @@ class TerminalWindow: NSWindow {
             guard title != oldValue else { return }
 
             syncWindowTitleAppearance()
+            Self.scheduleCustomTabBarRefresh()
         }
     }
 
@@ -631,6 +742,7 @@ class TerminalWindow: NSWindow {
         if let observer = tabMenuObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+        appActiveObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
     // MARK: Config
@@ -839,7 +951,7 @@ extension TerminalWindow {
     }
 }
 
-private func makeTabColorPaletteView(
+func makeTabColorPaletteView(
     selectedColor: TerminalTabColor,
     selectionHandler: @escaping (TerminalTabColor) -> Void
 ) -> NSView {

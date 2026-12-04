@@ -6,6 +6,9 @@ class TitlebarTabsVenturaTerminalWindow: TerminalWindow {
     /// the native tabs back into the menu bar.
     override var supportsUpdateAccessory: Bool { false }
 
+    /// This style manages the native tab bar itself, so it keeps it.
+    override var usesCustomTabBar: Bool { false }
+
     /// This is used to determine if certain elements should be drawn light or dark and should
     /// be updated whenever the window background color or surrounding elements changes.
     fileprivate var isLightTheme: Bool = false

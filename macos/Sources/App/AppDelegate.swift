@@ -229,8 +229,8 @@ class AppDelegate: NSObject,
         // Initial config loading
         ghosttyConfigDidChange(config: ghostty.config)
 
-        // Start our update checker.
-        updateController.startUpdater()
+        // The updater is never started. This build is a fork with a custom tab bar,
+        // and an update would replace it with the official release.
 
         // Register our service provider. This must happen after everything is initialized.
         NSApp.servicesProvider = ServiceProvider()
@@ -1005,8 +1005,13 @@ class AppDelegate: NSObject,
     }
 
     @IBAction func checkForUpdates(_ sender: Any?) {
-        updateController.checkForUpdates()
-        // UpdateSimulator.happyPath.simulate(with: updateViewModel)
+        // Updates are turned off in this fork, see where the updater would start.
+        let alert = NSAlert()
+        alert.messageText = "Updates Are Turned Off"
+        alert.informativeText = "This Ghostty build has a custom tab bar. Updating would replace it with the official release, so updates are turned off. Rebuild from source to update."
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
 
     @IBAction func newWindow(_ sender: Any?) {

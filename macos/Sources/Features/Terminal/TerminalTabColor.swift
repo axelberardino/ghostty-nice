@@ -38,33 +38,41 @@ enum TerminalTabColor: Int, CaseIterable, Codable {
         }
     }
 
+    /// The tab colors of the iTerm2 tab color menu. They are softer than the
+    /// macOS system colors, which look harsh as a full tab fill. Pink and teal
+    /// have no iTerm2 match and keep a system color, but the menu no longer offers
+    /// them. They stay in the enum so saved windows that use them still restore.
     var displayColor: NSColor? {
         switch self {
         case .none:
             return nil
+        case .red:
+            return Self.srgb(251, 107, 98)
+        case .orange:
+            return Self.srgb(246, 172, 71)
+        case .yellow:
+            return Self.srgb(240, 220, 79)
+        case .green:
+            return Self.srgb(181, 215, 73)
         case .blue:
-            return .systemBlue
+            return Self.srgb(95, 163, 248)
         case .purple:
-            return .systemPurple
+            return Self.srgb(193, 142, 217)
+        case .graphite:
+            return Self.srgb(120, 120, 120)
         case .pink:
             return .systemPink
-        case .red:
-            return .systemRed
-        case .orange:
-            return .systemOrange
-        case .yellow:
-            return .systemYellow
-        case .green:
-            return .systemGreen
         case .teal:
             if #available(macOS 13.0, *) {
                 return .systemMint
             } else {
                 return .systemTeal
             }
-        case .graphite:
-            return .systemGray
         }
+    }
+
+    private static func srgb(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> NSColor {
+        NSColor(srgbRed: red / 255, green: green / 255, blue: blue / 255, alpha: 1)
     }
 
     func swatchImage(selected: Bool) -> NSImage {
@@ -143,9 +151,10 @@ struct TabColorMenuView: View {
         .padding(.bottom, 4)
     }
 
+    /// Same colors and order as the iTerm2 tab color menu.
     static let paletteRows: [[TerminalTabColor]] = [
-        [.none, .blue, .purple, .pink, .red],
-        [.orange, .yellow, .green, .teal, .graphite],
+        [.none, .red, .orange, .yellow],
+        [.green, .blue, .purple, .graphite],
     ]
 
     /// Leading padding to align with the menu's icon gutter.
