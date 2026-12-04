@@ -230,9 +230,9 @@ final class CustomTabBarView: NSView {
         // as the other tabs on the dark bar.
         let textColor: NSColor
         if active {
-            textColor = NSColor(white: selected ? 1.0 : 0.65, alpha: 1)
+            textColor = NSColor(white: selected ? 1.0 : 0.38, alpha: 1)
         } else {
-            textColor = NSColor(white: selected ? 0.45 : 0.37, alpha: 1)
+            textColor = NSColor(white: selected ? 0.45 : 0.22, alpha: 1)
         }
 
         // Shortcut on the right, for example "⌘1".

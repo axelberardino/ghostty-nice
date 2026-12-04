@@ -39,9 +39,10 @@ enum TerminalTabColor: Int, CaseIterable, Codable {
     }
 
     /// The tab colors of the iTerm2 tab color menu, made much darker. They are softer
-    /// than the macOS system colors, which look harsh as a full tab fill. Pink and teal
-    /// have no iTerm2 match and keep a system color, but the menu no longer offers
-    /// them. They stay in the enum so saved windows that use them still restore.
+    /// than the macOS system colors, which look harsh as a full tab fill. Teal has no
+    /// iTerm2 match and gets a cyan of the same softness. Graphite and pink are no
+    /// longer offered, graphite because made this dark it can't be told apart from no
+    /// color. Both stay in the enum so saved windows that use them still restore.
     var displayColor: NSColor? {
         switch self {
         case .none:
@@ -63,11 +64,7 @@ enum TerminalTabColor: Int, CaseIterable, Codable {
         case .pink:
             return .systemPink
         case .teal:
-            if #available(macOS 13.0, *) {
-                return .systemMint
-            } else {
-                return .systemTeal
-            }
+            return Self.srgb(72, 209, 204)
         }
     }
 
@@ -159,10 +156,10 @@ struct TabColorMenuView: View {
         .padding(.bottom, 4)
     }
 
-    /// Same colors and order as the iTerm2 tab color menu.
+    /// The iTerm2 tab color menu order, with teal in place of graphite.
     static let paletteRows: [[TerminalTabColor]] = [
         [.none, .red, .orange, .yellow],
-        [.green, .blue, .purple, .graphite],
+        [.green, .teal, .blue, .purple],
     ]
 
     /// Leading padding to align with the menu's icon gutter.
