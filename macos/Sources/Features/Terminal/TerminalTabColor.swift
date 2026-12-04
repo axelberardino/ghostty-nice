@@ -38,8 +38,8 @@ enum TerminalTabColor: Int, CaseIterable, Codable {
         }
     }
 
-    /// The tab colors of the iTerm2 tab color menu. They are softer than the
-    /// macOS system colors, which look harsh as a full tab fill. Pink and teal
+    /// The tab colors of the iTerm2 tab color menu, made much darker. They are softer
+    /// than the macOS system colors, which look harsh as a full tab fill. Pink and teal
     /// have no iTerm2 match and keep a system color, but the menu no longer offers
     /// them. They stay in the enum so saved windows that use them still restore.
     var displayColor: NSColor? {
@@ -71,8 +71,16 @@ enum TerminalTabColor: Int, CaseIterable, Codable {
         }
     }
 
+    /// How much of each iTerm2 color is kept. The colors are scaled toward
+    /// black by the rest, so the tabs are close to black with a tint of color.
+    private static let brightness: CGFloat = 0.2
+
     private static func srgb(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> NSColor {
-        NSColor(srgbRed: red / 255, green: green / 255, blue: blue / 255, alpha: 1)
+        NSColor(
+            srgbRed: red / 255 * brightness,
+            green: green / 255 * brightness,
+            blue: blue / 255 * brightness,
+            alpha: 1)
     }
 
     func swatchImage(selected: Bool) -> NSImage {

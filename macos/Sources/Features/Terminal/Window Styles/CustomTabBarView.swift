@@ -221,19 +221,15 @@ final class CustomTabBarView: NSView {
         }
 
         let tabColor = (window as? TerminalWindow)?.tabColor.displayColor
-        var fill: NSColor?
         if let tabColor {
-            let color = Self.cellColor(for: tabColor, selected: selected, active: active)
-            color.setFill()
+            Self.cellColor(for: tabColor, selected: selected, active: active).setFill()
             rect.fill(using: .sourceOver)
-            fill = color
         }
 
-        // A colored tab always gets black text. Other tabs get light text on the dark bar.
+        // Tab colors are close to black, so colored tabs get the same light text
+        // as the other tabs on the dark bar.
         let textColor: NSColor
-        if fill != nil {
-            textColor = .black
-        } else if active {
+        if active {
             textColor = NSColor(white: selected ? 1.0 : 0.65, alpha: 1)
         } else {
             textColor = NSColor(white: selected ? 0.45 : 0.37, alpha: 1)
@@ -277,19 +273,18 @@ final class CustomTabBarView: NSView {
             .draw(with: titleRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
 
         if let report = Self.progress(for: window) {
-            drawProgress(report, in: rect, tabColor: tabColor, active: active)
+            drawProgress(report, in: rect, active: active)
         }
     }
 
     /// Draws the progress line along the top of a tab. Work with no known end
     /// shows a glow moving from left to right over the line, again and again.
-    /// On a tab with no color both are shades of the system accent blue. On a
-    /// colored tab the line is black and the glow is gray. A percentage fills the line from the left. An error
-    /// is red and a pause is yellow.
+    /// Both are shades of the system accent blue, on every tab, colored or not,
+    /// since the tab colors are close to black. A percentage fills the line from
+    /// the left. An error is red and a pause is yellow.
     private func drawProgress(
         _ report: Ghostty.Action.ProgressReport,
         in rect: NSRect,
-        tabColor: NSColor?,
         active: Bool
     ) {
         let track = NSRect(
@@ -303,10 +298,10 @@ final class CustomTabBarView: NSView {
         switch report.state {
         case .error: color = .systemRed
         case .pause: color = .systemYellow
-        default: color = tabColor ?? .controlAccentColor
+        default: color = .controlAccentColor
         }
         let shown = color.withAlphaComponent(color.alphaComponent * (active ? 1 : 0.5))
-        let colors = Self.progressColors(for: shown, colored: tabColor != nil)
+        let colors = Self.progressColors(for: shown)
         let solid = (report.state == .error || report.state == .pause) ? shown : colors?.line ?? shown
         solid.setFill()
 
@@ -348,20 +343,11 @@ final class CustomTabBarView: NSView {
         line.fill(using: .sourceOver)
     }
 
-    /// The two colors of the progress line. On a tab with no color the line is
-    /// dark blue and the glow light blue, kept close to blue so it does not turn
-    /// white. On a colored tab the line is black and the glow gray, like the
-    /// black text. Any shade of the tab color, light, dark or fully saturated,
-    /// was too faint against a tab filled with that color.
-    private static func progressColors(for color: NSColor, colored: Bool) -> (line: NSColor, glow: NSColor)? {
-        guard let rgb = color.usingColorSpace(.sRGB) else { return nil }
-        guard colored else {
-            guard let line = shade(rgb, by: -0.5), let glow = shade(rgb, by: 0.25) else { return nil }
-            return (line, glow)
-        }
-        let alpha = rgb.alphaComponent
-        return (NSColor(srgbRed: 0, green: 0, blue: 0, alpha: alpha),
-                NSColor(srgbRed: 0.6, green: 0.6, blue: 0.6, alpha: alpha))
+    /// The two colors of the progress line: a dark blue line and a light blue
+    /// glow, kept close to blue so it does not turn white.
+    private static func progressColors(for color: NSColor) -> (line: NSColor, glow: NSColor)? {
+        guard let line = shade(color, by: -0.5), let glow = shade(color, by: 0.25) else { return nil }
+        return (line, glow)
     }
 
     /// Moves a color toward white for a positive amount, toward black for a
@@ -402,8 +388,10 @@ final class CustomTabBarView: NSView {
     }
 
     /// Color filled over a tab that has a tab color, with the iTerm2 formula. The
-    /// color is blended toward middle gray for unselected tabs and for windows that
-    /// are not active, so the selected tab of the active window stands out.
+    /// color is blended toward a dark gray for unselected tabs and for windows
+    /// that are not active, so the selected tab of the active window stands out.
+    /// iTerm2 blends toward middle gray, but the tab colors are close to black,
+    /// so middle gray would make unselected tabs brighter than the selected one.
     private static func cellColor(for color: NSColor, selected: Bool, active: Bool) -> NSColor {
         let strength: CGFloat
         switch (active, selected) {
@@ -412,7 +400,7 @@ final class CustomTabBarView: NSView {
         case (false, true): strength = 0.6
         case (false, false): strength = 0.3
         }
-        let gray: CGFloat = 0.5
+        let gray: CGFloat = 0.12
         guard let rgb = color.usingColorSpace(.sRGB) else { return color }
         func blend(_ component: CGFloat) -> CGFloat { component * strength + gray * (1 - strength) }
         return NSColor(

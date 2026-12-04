@@ -15,9 +15,11 @@ the fast and native terminal emulator. For everything about Ghostty itself
 The fork adds a few macOS tweaks on top of the Ghostty 1.4.0 release:
 
 * A custom tab bar in the style of the iTerm2 "Dark" theme. Tabs are square,
-  share the width of the window and are 25 points high.
-* Colored tabs. A tab color fills the whole tab, with the iTerm2 palette.
-  Unselected tabs and inactive windows show a paler color.
+  share the width of the window and are 22 points high.
+* Colored tabs. A tab color fills the whole tab, with a dark version of the
+  iTerm2 palette. Unselected tabs and inactive windows show a duller color.
+* Tabs that report work in progress show a blue glow moving along the top
+  of the tab.
 * No close button and no new tab button in the tab bar. Tabs close when their
   shell exits, and new tabs come from the keyboard shortcut.
 * Drag to reorder tabs, and a right click menu to rename, color or close them.
