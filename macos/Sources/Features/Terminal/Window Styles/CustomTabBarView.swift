@@ -123,7 +123,6 @@ final class CustomTabBarView: NSView {
         let active = isActive
         let windows = displayOrder()
         let count = windows.count
-        let anyTabHasColor = windows.contains { ($0 as? TerminalWindow)?.tabColor.displayColor != nil }
 
         // Bar background. iTerm2 darkens the titlebar under the whole bar by 25%.
         NSColor(white: 0, alpha: 0.25).setFill()
@@ -138,7 +137,7 @@ final class CustomTabBarView: NSView {
                 draggedRect = rect
                 continue
             }
-            drawTab(window, in: rect, active: active, anyTabHasColor: anyTabHasColor)
+            drawTab(window, in: rect, active: active)
         }
 
         // Separators between tabs. The last tab touches the window edge and needs none.
@@ -149,7 +148,7 @@ final class CustomTabBarView: NSView {
         }
 
         if let draggedRect, let press {
-            drawTab(press.window, in: draggedRect, active: active, anyTabHasColor: anyTabHasColor)
+            drawTab(press.window, in: draggedRect, active: active)
         }
 
         // Dark line under the bar, between the tabs and the terminal.
@@ -157,7 +156,7 @@ final class CustomTabBarView: NSView {
         NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill(using: .sourceOver)
     }
 
-    private func drawTab(_ window: NSWindow, in rect: NSRect, active: Bool, anyTabHasColor: Bool) {
+    private func drawTab(_ window: NSWindow, in rect: NSRect, active: Bool) {
         let selected = window === selectedWindow
         let index = tabWindows.firstIndex(of: window)
         let hovered = index != nil && index == hoveredIndex && press?.isDragging != true
@@ -186,21 +185,6 @@ final class CustomTabBarView: NSView {
             textColor = NSColor(white: selected ? 1.0 : 0.65, alpha: 1)
         } else {
             textColor = NSColor(white: selected ? 0.45 : 0.37, alpha: 1)
-        }
-
-        // The selected tab gets a thin outline when some tabs are colored, so it
-        // stays visible next to bright colored tabs.
-        if selected && anyTabHasColor {
-            let bright = Self.brightness(of: fill ?? NSColor(white: 0.2, alpha: 1)) > 0.5
-            let alpha = 0.5 * (active ? 1 : 0.6)
-            let outer = NSBezierPath(rect: rect.insetBy(dx: 0.5, dy: 0.5))
-            NSColor(white: bright ? 1 : 0, alpha: alpha).setStroke()
-            outer.lineWidth = 1
-            outer.stroke()
-            let inner = NSBezierPath(rect: rect.insetBy(dx: 1.5, dy: 1.5))
-            NSColor(white: bright ? 0 : 1, alpha: alpha).setStroke()
-            inner.lineWidth = 1
-            inner.stroke()
         }
 
         // Shortcut on the right, for example "⌘1".
@@ -260,13 +244,6 @@ final class CustomTabBarView: NSView {
             green: blend(rgb.greenComponent),
             blue: blend(rgb.blueComponent),
             alpha: 1)
-    }
-
-    /// Perceived brightness in 0...1, weighted the way the eye sees each channel.
-    private static func brightness(of color: NSColor) -> CGFloat {
-        guard let rgb = color.usingColorSpace(.sRGB) else { return 0 }
-        let r = rgb.redComponent, g = rgb.greenComponent, b = rgb.blueComponent
-        return sqrt(0.299 * r * r + 0.587 * g * g + 0.114 * b * b)
     }
 
     // MARK: Hover
