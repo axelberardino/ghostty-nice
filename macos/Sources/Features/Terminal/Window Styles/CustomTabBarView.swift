@@ -49,10 +49,10 @@ final class CustomTabBarView: NSView {
     /// Redraws the bar while a tab shows the sliding "working" line.
     private var animationTimer: Timer?
 
-    /// Thickness of the progress line at the bottom of a tab.
+    /// Thickness of the progress line at the top of a tab.
     private static let progressLineHeight: CGFloat = 1
 
-    /// Time for the sliding segment to cross the tab once, from entering on the
+    /// Time for the moving glow to cross the tab once, from entering on the
     /// left to leaving on the right.
     private static let progressSlideDuration: TimeInterval = 1.2
 
@@ -277,23 +277,24 @@ final class CustomTabBarView: NSView {
             .draw(with: titleRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
 
         if let report = Self.progress(for: window) {
-            drawProgress(report, in: rect, onColoredTab: fill != nil, active: active)
+            drawProgress(report, in: rect, tabColor: tabColor, active: active)
         }
     }
 
-    /// Draws the progress line along the bottom of a tab, just above the dark line
-    /// under the bar. Work with no known end shows a short segment sliding from left
-    /// to right, again and again. A percentage fills the line from the left. An
-    /// error is red and a pause is yellow.
+    /// Draws the progress line along the top of a tab. Work with no known end
+    /// shows a glow moving from left to right over the line, again and again.
+    /// On a tab with no color both are shades of the system accent blue. On a
+    /// colored tab the line is black and the glow is gray. A percentage fills the line from the left. An error
+    /// is red and a pause is yellow.
     private func drawProgress(
         _ report: Ghostty.Action.ProgressReport,
         in rect: NSRect,
-        onColoredTab: Bool,
+        tabColor: NSColor?,
         active: Bool
     ) {
         let track = NSRect(
             x: rect.minX + 1,
-            y: rect.maxY - 1 - Self.progressLineHeight,
+            y: rect.minY,
             width: max(0, rect.width - 2),
             height: Self.progressLineHeight)
         guard track.width > 0 else { return }
@@ -302,19 +303,42 @@ final class CustomTabBarView: NSView {
         switch report.state {
         case .error: color = .systemRed
         case .pause: color = .systemYellow
-        default: color = onColoredTab ? NSColor(white: 0, alpha: 0.6) : .controlAccentColor
+        default: color = tabColor ?? .controlAccentColor
         }
-        color.withAlphaComponent(color.alphaComponent * (active ? 1 : 0.5)).setFill()
+        let shown = color.withAlphaComponent(color.alphaComponent * (active ? 1 : 0.5))
+        let colors = Self.progressColors(for: shown, colored: tabColor != nil)
+        let solid = (report.state == .error || report.state == .pause) ? shown : colors?.line ?? shown
+        solid.setFill()
 
         var line = track
         if report.state == .indeterminate {
-            // The segment starts fully left of the tab and ends fully right of it,
-            // so it slides in and out of the edges. Clipping keeps it inside the tab.
-            let segment = max(24, track.width * 0.3)
             let elapsed = Date().timeIntervalSinceReferenceDate
-            let cycle = elapsed.truncatingRemainder(dividingBy: Self.progressSlideDuration)
-                / Self.progressSlideDuration
-            let x = track.minX - segment + (track.width + segment) * CGFloat(cycle)
+            let cycle = CGFloat(elapsed.truncatingRemainder(dividingBy: Self.progressSlideDuration)
+                / Self.progressSlideDuration)
+
+            // The line covers the whole tab in one color, with a glow of another
+            // color that travels left to right. The glow is a gradient as wide
+            // as the tab whose ends match the line, so it blends in with no
+            // visible edge. It starts fully left of the tab and ends fully right
+            // of it, and clipping keeps it inside the tab.
+            if let colors, let gradient = Self.progressGradient(line: colors.line, glow: colors.glow) {
+                track.fill(using: .sourceOver)
+                let glow = NSRect(
+                    x: track.minX - track.width + 2 * track.width * cycle,
+                    y: track.minY,
+                    width: track.width,
+                    height: track.height)
+                NSGraphicsContext.saveGraphicsState()
+                track.clip()
+                gradient.draw(in: glow, angle: 0)
+                NSGraphicsContext.restoreGraphicsState()
+                return
+            }
+
+            // A color that cannot be turned into RGB falls back to a solid
+            // segment that slides in from the left and out through the right.
+            let segment = max(24, track.width * 0.3)
+            let x = track.minX - segment + (track.width + segment) * cycle
             line = NSRect(x: x, y: track.minY, width: segment, height: track.height)
                 .intersection(track)
             guard !line.isEmpty else { return }
@@ -322,6 +346,59 @@ final class CustomTabBarView: NSView {
             line.size.width = track.width * CGFloat(min(percent, 100)) / 100
         }
         line.fill(using: .sourceOver)
+    }
+
+    /// The two colors of the progress line. On a tab with no color the line is
+    /// dark blue and the glow light blue, kept close to blue so it does not turn
+    /// white. On a colored tab the line is black and the glow gray, like the
+    /// black text. Any shade of the tab color, light, dark or fully saturated,
+    /// was too faint against a tab filled with that color.
+    private static func progressColors(for color: NSColor, colored: Bool) -> (line: NSColor, glow: NSColor)? {
+        guard let rgb = color.usingColorSpace(.sRGB) else { return nil }
+        guard colored else {
+            guard let line = shade(rgb, by: -0.5), let glow = shade(rgb, by: 0.25) else { return nil }
+            return (line, glow)
+        }
+        let alpha = rgb.alphaComponent
+        return (NSColor(srgbRed: 0, green: 0, blue: 0, alpha: alpha),
+                NSColor(srgbRed: 0.6, green: 0.6, blue: 0.6, alpha: alpha))
+    }
+
+    /// Moves a color toward white for a positive amount, toward black for a
+    /// negative one.
+    private static func shade(_ color: NSColor, by amount: CGFloat) -> NSColor? {
+        guard let rgb = color.usingColorSpace(.sRGB) else { return nil }
+        func mix(_ c: CGFloat) -> CGFloat { amount >= 0 ? c + (1 - c) * amount : c * (1 + amount) }
+        return NSColor(
+            srgbRed: mix(rgb.redComponent),
+            green: mix(rgb.greenComponent),
+            blue: mix(rgb.blueComponent),
+            alpha: rgb.alphaComponent)
+    }
+
+    /// Gradient for the moving glow: the glow color in the middle, fading to the
+    /// line color at both ends. The stops follow a cosine curve, so the fade is
+    /// smooth with no visible band where it changes.
+    private static func progressGradient(line: NSColor, glow: NSColor) -> NSGradient? {
+        guard let from = line.usingColorSpace(.sRGB), let to = glow.usingColorSpace(.sRGB) else { return nil }
+        func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+        let steps = 16
+        var colors: [NSColor] = []
+        var locations: [CGFloat] = []
+        for step in 0...steps {
+            let location = CGFloat(step) / CGFloat(steps)
+            // 0 at both ends, 1 in the middle.
+            let t = (1 - cos(location * 2 * .pi)) / 2
+            colors.append(NSColor(
+                srgbRed: mix(from.redComponent, to.redComponent, t),
+                green: mix(from.greenComponent, to.greenComponent, t),
+                blue: mix(from.blueComponent, to.blueComponent, t),
+                alpha: mix(from.alphaComponent, to.alphaComponent, t)))
+            locations.append(location)
+        }
+        return locations.withUnsafeBufferPointer {
+            NSGradient(colors: colors, atLocations: $0.baseAddress, colorSpace: .sRGB)
+        }
     }
 
     /// Color filled over a tab that has a tab color, with the iTerm2 formula. The
