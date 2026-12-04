@@ -22,6 +22,9 @@ extension Ghostty {
         // The progress report (if any)
         override var progressReport: Action.ProgressReport? {
             didSet {
+                // The custom tab bar shows a progress line for tabs with work going on.
+                TerminalWindow.scheduleCustomTabBarRefresh()
+
                 // Cancel any existing timer
                 progressReportTimer?.invalidate()
                 progressReportTimer = nil

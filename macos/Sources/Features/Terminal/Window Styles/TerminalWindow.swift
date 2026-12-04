@@ -413,7 +413,7 @@ class TerminalWindow: NSWindow {
 
         let tabCount = tabGroup?.windows.count ?? 1
         container.setTabBarVisible(tabCount >= 2)
-        customTabBarView.needsDisplay = true
+        customTabBarView.refresh()
     }
 
     /// Queues one refresh of the custom tab bar of every terminal window. A tab bar

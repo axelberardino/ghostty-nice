@@ -46,6 +46,16 @@ final class CustomTabBarView: NSView {
 
     private var trackingArea: NSTrackingArea?
 
+    /// Redraws the bar while a tab shows the sliding "working" line.
+    private var animationTimer: Timer?
+
+    /// Thickness of the progress line at the bottom of a tab.
+    private static let progressLineHeight: CGFloat = 1
+
+    /// Time for the sliding segment to cross the tab once, from entering on the
+    /// left to leaving on the right.
+    private static let progressSlideDuration: TimeInterval = 1.2
+
     override var isFlipped: Bool { true }
 
     override var mouseDownCanMoveWindow: Bool { false }
@@ -73,6 +83,48 @@ final class CustomTabBarView: NSView {
     /// window is not key or the app is in the background.
     private var isActive: Bool {
         (hostWindow?.isKeyWindow ?? false) && NSApp.isActive
+    }
+
+    /// Redraws the bar and starts or stops the animation of the progress line.
+    /// The timer only runs while this bar is on screen and some tab is working
+    /// without a known percentage, so idle windows cost nothing.
+    func refresh() {
+        needsDisplay = true
+        let animating = (window?.isVisible ?? false)
+            && tabWindows.contains { Self.progress(for: $0)?.state == .indeterminate }
+        if animating && animationTimer == nil {
+            animationTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+                self?.needsDisplay = true
+            }
+        } else if !animating, let timer = animationTimer {
+            timer.invalidate()
+            animationTimer = nil
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        refresh()
+    }
+
+    /// The progress shown for a tab. A tab can hold several panes, each with its
+    /// own report. An error wins, then work with no known end, then a percentage,
+    /// then a pause, so the line shows the most important state.
+    private static func progress(for window: NSWindow) -> Ghostty.Action.ProgressReport? {
+        guard let controller = window.windowController as? BaseTerminalController else { return nil }
+        let reports = controller.surfaceTree.compactMap { $0.progressReport }
+        func rank(_ state: Ghostty.Action.ProgressReport.State) -> Int {
+            switch state {
+            case .error: return 4
+            case .indeterminate: return 3
+            case .set: return 2
+            case .pause: return 1
+            case .remove: return 0
+            }
+        }
+        return reports
+            .filter { $0.state != .remove }
+            .max { rank($0.state) < rank($1.state) }
     }
 
     // MARK: Layout
@@ -223,6 +275,53 @@ final class CustomTabBarView: NSView {
             height: lineHeight)
         NSAttributedString(string: window.title, attributes: attributes)
             .draw(with: titleRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+
+        if let report = Self.progress(for: window) {
+            drawProgress(report, in: rect, onColoredTab: fill != nil, active: active)
+        }
+    }
+
+    /// Draws the progress line along the bottom of a tab, just above the dark line
+    /// under the bar. Work with no known end shows a short segment sliding from left
+    /// to right, again and again. A percentage fills the line from the left. An
+    /// error is red and a pause is yellow.
+    private func drawProgress(
+        _ report: Ghostty.Action.ProgressReport,
+        in rect: NSRect,
+        onColoredTab: Bool,
+        active: Bool
+    ) {
+        let track = NSRect(
+            x: rect.minX + 1,
+            y: rect.maxY - 1 - Self.progressLineHeight,
+            width: max(0, rect.width - 2),
+            height: Self.progressLineHeight)
+        guard track.width > 0 else { return }
+
+        let color: NSColor
+        switch report.state {
+        case .error: color = .systemRed
+        case .pause: color = .systemYellow
+        default: color = onColoredTab ? NSColor(white: 0, alpha: 0.6) : .controlAccentColor
+        }
+        color.withAlphaComponent(color.alphaComponent * (active ? 1 : 0.5)).setFill()
+
+        var line = track
+        if report.state == .indeterminate {
+            // The segment starts fully left of the tab and ends fully right of it,
+            // so it slides in and out of the edges. Clipping keeps it inside the tab.
+            let segment = max(24, track.width * 0.3)
+            let elapsed = Date().timeIntervalSinceReferenceDate
+            let cycle = elapsed.truncatingRemainder(dividingBy: Self.progressSlideDuration)
+                / Self.progressSlideDuration
+            let x = track.minX - segment + (track.width + segment) * CGFloat(cycle)
+            line = NSRect(x: x, y: track.minY, width: segment, height: track.height)
+                .intersection(track)
+            guard !line.isEmpty else { return }
+        } else if let percent = report.progress {
+            line.size.width = track.width * CGFloat(min(percent, 100)) / 100
+        }
+        line.fill(using: .sourceOver)
     }
 
     /// Color filled over a tab that has a tab color, with the iTerm2 formula. The
