@@ -5839,6 +5839,35 @@ const WriteScreenLoc = enum {
     selection, // Selected text
 };
 
+/// Writes this surface's text, scrollback included, to path so it can be
+/// drawn back into a new surface after a restart. The file is readable
+/// only by the user because it holds whatever was on screen.
+pub fn writeRestoreFile(self: *Surface, path: []const u8) !void {
+    // Build the text under the terminal lock, then write it after the lock
+    // is released so disk speed never holds up the renderer.
+    const bytes = bytes: {
+        self.renderer_state.mutex.lockUncancelable(global.io());
+        defer self.renderer_state.mutex.unlock(global.io());
+        break :bytes try termio.restore.dump(self.alloc, &self.io.terminal);
+    };
+    defer self.alloc.free(bytes);
+
+    var file = try std.Io.Dir.cwd().createFile(
+        global.io(),
+        path,
+        switch (builtin.target.os.tag) {
+            .windows => .{},
+            else => .{ .permissions = .fromMode(0o600) },
+        },
+    );
+    defer file.close(global.io());
+
+    var buf: [4096]u8 = undefined;
+    var file_writer = file.writer(global.io(), &buf);
+    try file_writer.interface.writeAll(bytes);
+    try file_writer.interface.flush();
+}
+
 fn writeScreenFile(
     self: *Surface,
     loc: WriteScreenLoc,

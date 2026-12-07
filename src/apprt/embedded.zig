@@ -499,6 +499,11 @@ pub const Surface = struct {
 
         /// Context for the new surface
         context: apprt.surface.NewSurfaceContext = .window,
+
+        /// A file of saved pane text to draw before the command starts,
+        /// set for a pane brought back after a restart. The file is read
+        /// while the surface is created and is not deleted.
+        restore_file: ?[*:0]const u8 = null,
     };
 
     pub fn init(self: *Surface, app: *App, opts: Options) !void {
@@ -610,6 +615,12 @@ pub const Surface = struct {
         // Wait after command
         if (opts.wait_after_command) {
             config.@"wait-after-command" = true;
+        }
+
+        // Saved pane text to draw before the command starts.
+        if (opts.restore_file) |c_path| {
+            const path = std.mem.sliceTo(c_path, 0);
+            if (path.len > 0) config._restore_file = try config.arenaAlloc().dupeSentinel(u8, path, 0);
         }
 
         // Initialize our surface right away. We're given a view that is
@@ -1919,6 +1930,19 @@ pub const CAPI = struct {
 
         // Read the text from the selection.
         return readTextLocked(surface, core_sel, result);
+    }
+
+    /// Writes the pane's text, scrollback included, to path so it can be
+    /// drawn back after a restart. Returns false and logs on any error.
+    export fn ghostty_surface_write_restore_file(
+        surface: *Surface,
+        path: [*:0]const u8,
+    ) bool {
+        surface.core_surface.writeRestoreFile(std.mem.sliceTo(path, 0)) catch |err| {
+            log.warn("error writing restore file err={}", .{err});
+            return false;
+        };
+        return true;
     }
 
     /// Read some arbitrary text from the surface.

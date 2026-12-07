@@ -1914,6 +1914,12 @@ extension Ghostty {
             let savedTitle = try container.decodeIfPresent(String.self, forKey: .title)
             let isUserSetTitle = try container.decodeIfPresent(Bool.self, forKey: .isUserSetTitle) ?? false
 
+            // The core draws the pane's saved text, if any, while the surface
+            // is created, before the shell starts.
+            if let uuid {
+                config.restoreFile = TerminalScreenRestore.pendingFile(for: uuid, config: appDel.ghostty.config)
+            }
+
             self.init(app, baseConfig: config, uuid: uuid)
 
             // Restore the saved title after initialization

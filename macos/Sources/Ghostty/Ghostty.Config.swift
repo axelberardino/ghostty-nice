@@ -194,6 +194,16 @@ extension Ghostty {
             return v
         }
 
+        /// Whether each pane's text is saved at quit and drawn back when
+        /// windows are restored.
+        var windowSaveStateScrollback: Bool {
+            guard let config = self.config else { return false }
+            var v = false
+            let key = "custom-window-save-state-scrollback"
+            _ = ghostty_config_get(config, &v, key, UInt(key.lengthOfBytes(using: .utf8)))
+            return v
+        }
+
         var shouldQuitAfterLastWindowClosed: Bool {
             guard let config = self.config else { return true }
             var v = false
@@ -541,7 +551,7 @@ extension Ghostty {
             guard let config = self.config else { return splitDividerColor }
 
             var color: ghostty_config_color_s = .init()
-            let key = "split-divider-horizontal-color"
+            let key = "custom-split-divider-horizontal-color"
             if !ghostty_config_get(config, &color, key, UInt(key.lengthOfBytes(using: .utf8))) {
                 return splitDividerColor
             }

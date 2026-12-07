@@ -349,6 +349,25 @@ pub fn init(self: *Termio, alloc: Allocator, opts: termio.Options) !void {
         }),
         .thread_enter_state = thread_enter_state,
     };
+
+    // A pane brought back after a restart draws its saved text now, before
+    // the command starts in threadEnter, so the first prompt lands below it.
+    // A missing or bad file only costs the old text, so the pane still opens.
+    if (opts.full_config._restore_file) |path| self.restoreFile(path) catch |err| {
+        log.warn("failed to restore saved text file={s} err={}", .{ path, err });
+    };
+}
+
+fn restoreFile(self: *Termio, path: []const u8) !void {
+    const f = try std.Io.Dir.cwd().openFile(global.io(), path, .{});
+    defer f.close(global.io());
+    const contents = try compat_file.readToEndAlloc(
+        f,
+        self.alloc,
+        termio.restore.max_file_bytes,
+    );
+    defer self.alloc.free(contents);
+    termio.restore.replay(&self.terminal, contents);
 }
 
 pub fn deinit(self: *Termio) void {

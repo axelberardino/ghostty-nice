@@ -1087,8 +1087,10 @@ palette: Palette = .{},
 /// This lets the two kinds of dividers have different colors.
 /// Specified as either hex (`#RRGGBB` or `RRGGBB`) or a named X11 color.
 ///
+/// This option is added by this fork, so it starts with `custom-`.
+///
 /// macOS only.
-@"split-divider-horizontal-color": ?Color = null,
+@"custom-split-divider-horizontal-color": ?Color = null,
 
 /// Control when Ghostty preserves a zoomed split. Under normal circumstances,
 /// any operation that changes focus or layout of the split tree in a window
@@ -2306,6 +2308,25 @@ keybind: Keybinds = .{},
 ///
 /// This is currently only supported on macOS. This has no effect on Linux.
 @"window-save-state": WindowSaveState = .default,
+
+/// Whether to bring back the text of each pane when windows are restored.
+/// When Ghostty quits normally, the screen and scrollback of every pane are
+/// saved to disk with their colors. When the windows come back, each pane
+/// shows its old text and a new prompt starts under it. Programs that were
+/// running do not come back, and for a pane showing a full screen program
+/// such as an editor, the shell text under it is saved. Nothing is saved
+/// on a crash or a forced quit.
+///
+/// The text is stored as plain files in Ghostty's Application Support
+/// folder, readable only by the user. Anything that was on screen, such as
+/// tokens or passwords, ends up in those files. Turning this off deletes
+/// them at the next launch.
+///
+/// This only has an effect when `window-save-state` restores windows.
+/// This option is added by this fork, so it starts with `custom-`.
+///
+/// macOS only.
+@"custom-window-save-state-scrollback": bool = false,
 
 /// Resize the window in discrete increments of the focused surface's cell size.
 /// If this is disabled, surfaces are resized in pixel increments. Currently
@@ -4026,6 +4047,11 @@ term: []const u8 = "xterm-ghostty",
 /// This is set by the CLI parser for deinit.
 _arena: ?ArenaAllocator = null,
 
+/// A file of saved pane text to draw into a new terminal before its
+/// command starts. It is set by the app for a restored pane and is not a
+/// user option, which the leading underscore ensures.
+_restore_file: ?[:0]const u8 = null,
+
 /// List of diagnostics that were generated during the loading of
 /// the configuration.
 _diagnostics: cli.DiagnosticList = .{},
@@ -4594,6 +4620,13 @@ pub fn changeConditionalState(
     var it = Replay.iterator(self._replay_steps.items, &new_config);
     try new_config.loadIter(alloc_gpa, &it);
     try new_config.finalize();
+
+    // The restore file is set by the app, not by a replayed step, so it is
+    // copied over. Otherwise a restored pane whose theme changes before it
+    // is created would lose its saved text.
+    if (self._restore_file) |path| {
+        new_config._restore_file = try new_config.arenaAlloc().dupeSentinel(u8, path, 0);
+    }
 
     return new_config;
 }
@@ -11380,4 +11413,50 @@ test "compatibility: window new-window" {
             cfg.@"macos-dock-drop-behavior",
         );
     }
+}
+
+test "custom options parse" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var cfg = try Config.default(alloc);
+    defer cfg.deinit();
+    try testing.expect(!cfg.@"custom-window-save-state-scrollback");
+
+    var it: TestIterator = .{ .data = &.{
+        "--custom-window-save-state-scrollback=true",
+        "--custom-split-divider-horizontal-color=#54401a",
+    } };
+    try cfg.loadIter(alloc, &it);
+    try testing.expect(cfg._diagnostics.empty());
+    try testing.expect(cfg.@"custom-window-save-state-scrollback");
+    try testing.expectEqual(
+        Color{ .r = 0x54, .g = 0x40, .b = 0x1a },
+        cfg.@"custom-split-divider-horizontal-color".?,
+    );
+
+    // The fork options are only known by their custom- names.
+    var old_it: TestIterator = .{ .data = &.{
+        "--split-divider-horizontal-color=#54401a",
+    } };
+    try cfg.loadIter(alloc, &old_it);
+    try testing.expect(!cfg._diagnostics.empty());
+}
+
+test "changeConditionalState keeps the restore file" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var cfg = try Config.default(alloc);
+    defer cfg.deinit();
+    var it: TestIterator = .{ .data = &.{
+        "--theme=light:foo,dark:bar",
+    } };
+    try cfg.loadIter(alloc, &it);
+    try cfg.finalize();
+    cfg._restore_file = "/tmp/pane.vt";
+
+    var cfg2 = (try cfg.changeConditionalState(.{ .theme = .dark })).?;
+    defer cfg2.deinit();
+    try testing.expectEqualStrings("/tmp/pane.vt", cfg2._restore_file.?);
 }

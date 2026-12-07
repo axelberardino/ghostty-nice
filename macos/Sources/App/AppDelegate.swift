@@ -221,6 +221,14 @@ class AppDelegate: NSObject,
         // Store our start time
         applicationLaunchTime = ProcessInfo.processInfo.systemUptime
 
+        // Windows are restored before this point. Saved pane text that no
+        // restored pane picked up is deleted on the next turn of the main
+        // loop, once every restored window has built its panes.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            TerminalScreenRestore.cleanupAfterLaunch(config: self.ghostty.config)
+        }
+
         // Check if secure input was enabled when we last quit.
         if UserDefaults.ghostty.bool(forKey: "SecureInput") != SecureInput.shared.enabled {
             toggleSecureInput(self)
@@ -420,6 +428,10 @@ class AppDelegate: NSObject,
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // Save every pane's text while the panes still exist, for
+        // custom-window-save-state-scrollback.
+        TerminalScreenRestore.saveAll(config: ghostty.config)
+
         // We have no notifications we want to persist after death,
         // so remove them all now. In the future we may want to be
         // more selective and only remove surface-targeted notifications.

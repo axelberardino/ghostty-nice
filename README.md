@@ -25,6 +25,17 @@ The fork adds a few macOS tweaks on top of the Ghostty 1.4.0 release:
 * Drag to reorder tabs, and a right click menu to rename, color or close them.
 * Updates are turned off, so the official update cannot replace this build.
 
+Options added by this fork start with `custom-`:
+
+* `custom-split-divider-horizontal-color` sets the color of the line between
+  panes stacked on top of each other. Without it, `split-divider-color` is
+  used for both kinds of dividers.
+* `custom-window-save-state-scrollback = true` brings back the text of each
+  pane, with its colors, when windows are restored after a normal quit. A
+  new prompt starts under the old text. Running programs do not come back.
+  The text is saved as files in Ghostty's Application Support folder. It is
+  off by default.
+
 ## Building
 
 The macOS app is built with Zig and Xcode:
