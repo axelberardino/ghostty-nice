@@ -30,12 +30,44 @@ pub fn dump(alloc: std.mem.Allocator, t: *Terminal) ![]u8 {
         .unwrap = true,
         .trim = true,
     });
-    formatter.content = .{ .selection = null };
+    const end = contentEnd(screen) orelse return &.{};
+    formatter.content = .{ .selection = terminal.Selection.init(
+        screen.pages.getTopLeft(.screen),
+        end,
+        false,
+    ) };
     try formatter.format(&out.writer);
 
     if (out.writer.buffered().len == 0) return &.{};
     try out.writer.writeAll("\x1b[0m\r\n");
     return try out.toOwnedSlice();
+}
+
+/// Returns the last cell to save, or null when nothing should be saved.
+/// When the shell sits idle at a prompt, that prompt is left out, because
+/// the restored shell prints a fresh one right below and the old one would
+/// show up twice. The shell is idle when no output follows the start of
+/// the last prompt. Prompts are known from the marks that shell
+/// integration sets. Without marks, everything is saved.
+fn contentEnd(screen: *const terminal.Screen) ?terminal.Pin {
+    const pages = &screen.pages;
+    const all_end = pages.getBottomRight(.screen) orelse return null;
+
+    var prompts = pages.promptIterator(.left_up, .{ .screen = .{} }, null);
+    const prompt = prompts.next() orelse return all_end;
+
+    // A command that printed output after the prompt is still running, or
+    // was interrupted, so its prompt and output are kept.
+    var rows = prompt.rowIterator(.right_down, null);
+    while (rows.next()) |row| {
+        for (row.cells(.all)) |cell| {
+            if (cell.semantic_content == .output and !cell.isEmpty()) return all_end;
+        }
+    }
+
+    var end = prompt.up(1) orelse return null;
+    end.x = pages.cols - 1;
+    return end;
 }
 
 /// Draws bytes made by dump into t, as if a program had printed them.
@@ -174,4 +206,79 @@ test "restore replay at narrower width" {
 
     const row0 = t2.screens.active.pages.getCell(.{ .screen = .{ .x = 0, .y = 0 } }).?;
     try testing.expect(row0.row.wrap);
+}
+
+/// Dumps t and returns the plain text that a new terminal shows after
+/// replaying it. The caller frees the result.
+fn restoredText(t: *Terminal) ![]const u8 {
+    var t2 = try roundTrip(t, 80, 24);
+    defer t2.deinit(std.testing.allocator);
+    return try screenText(&t2);
+}
+
+test "restore drops the idle prompt at the end" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var t1 = try testTerminal(80, 24);
+    defer t1.deinit(alloc);
+    var s = t1.vtStream();
+    defer s.deinit();
+    s.nextSlice("\x1b]133;A\x07old prompt $ \x1b]133;B\x07ls\r\n");
+    s.nextSlice("\x1b]133;C\x07file1\r\n");
+    s.nextSlice("\x1b]133;A\x07╭─ two line\r\n╰─❯ \x1b]133;B\x07");
+
+    const text = try restoredText(&t1);
+    defer alloc.free(text);
+    try testing.expect(std.mem.indexOf(u8, text, "old prompt $ ls") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "file1") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "two line") == null);
+    try testing.expect(std.mem.indexOf(u8, text, "╰─❯") == null);
+}
+
+test "restore keeps a prompt whose command is running" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var t1 = try testTerminal(80, 24);
+    defer t1.deinit(alloc);
+    var s = t1.vtStream();
+    defer s.deinit();
+    s.nextSlice("\x1b]133;A\x07prompt $ \x1b]133;B\x07make\r\n");
+    s.nextSlice("\x1b]133;C\x07building\r\n");
+
+    const text = try restoredText(&t1);
+    defer alloc.free(text);
+    try testing.expect(std.mem.indexOf(u8, text, "prompt $ make") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "building") != null);
+}
+
+test "restore keeps everything without prompt marks" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var t1 = try testTerminal(80, 24);
+    defer t1.deinit(alloc);
+    var s = t1.vtStream();
+    defer s.deinit();
+    s.nextSlice("output\r\nplain prompt $ ");
+
+    const text = try restoredText(&t1);
+    defer alloc.free(text);
+    try testing.expect(std.mem.indexOf(u8, text, "plain prompt $") != null);
+}
+
+test "restore of a pane with only an idle prompt is empty" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var t1 = try testTerminal(80, 24);
+    defer t1.deinit(alloc);
+    var s = t1.vtStream();
+    defer s.deinit();
+    s.nextSlice("\x1b]133;A\x07prompt $ \x1b]133;B\x07");
+
+    const bytes = try dump(alloc, &t1);
+    defer alloc.free(bytes);
+    try testing.expectEqual(0, bytes.len);
 }
