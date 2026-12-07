@@ -10,6 +10,12 @@ const Terminal = terminal.Terminal;
 /// scrollback limits produce, and only guards against a damaged file.
 pub const max_file_bytes: usize = 512 * 1024 * 1024;
 
+/// The saved text starts with this, then the width and height it was saved
+/// at and a newline, such as "ghostty-restore 120x40\n". The text moves the
+/// cursor to put things in place (a right aligned prompt, a background
+/// filled gap), and those moves are only right at that size.
+const header_prefix = "ghostty-restore ";
+
 /// Returns the primary screen, scrollback included, as escape sequences.
 /// The primary screen is used even when a full screen program such as an
 /// editor is showing, because that program does not survive a restart
@@ -24,6 +30,8 @@ pub fn dump(alloc: std.mem.Allocator, t: *Terminal) ![]u8 {
 
     var out: std.Io.Writer.Allocating = .init(alloc);
     defer out.deinit();
+    try out.writer.print(header_prefix ++ "{d}x{d}\n", .{ t.cols, t.rows });
+    const header_len = out.writer.buffered().len;
 
     var formatter: terminal.formatter.ScreenFormatter = .init(screen, .{
         .emit = .vt,
@@ -38,7 +46,7 @@ pub fn dump(alloc: std.mem.Allocator, t: *Terminal) ![]u8 {
     ) };
     try formatter.format(&out.writer);
 
-    if (out.writer.buffered().len == 0) return &.{};
+    if (out.writer.buffered().len == header_len) return &.{};
     try out.writer.writeAll("\x1b[0m\r\n");
     return try out.toOwnedSlice();
 }
@@ -70,11 +78,38 @@ fn contentEnd(screen: *const terminal.Screen) ?terminal.Pin {
     return end;
 }
 
-/// Draws bytes made by dump into t, as if a program had printed them.
-pub fn replay(t: *Terminal, bytes: []const u8) void {
-    var s = t.vtStream();
-    defer s.deinit();
-    s.nextSlice(bytes);
+/// Draws bytes made by dump into t, as if a program had printed them. The
+/// text is drawn at the size it was saved at, then t goes back to its own
+/// size, which reflows the text like any resize. Text without a size, from
+/// an older save, is drawn at t's size.
+pub fn replay(alloc: std.mem.Allocator, t: *Terminal, bytes: []const u8) !void {
+    var body = bytes;
+    const own: terminal.Terminal.Resize = .{ .cols = t.cols, .rows = t.rows };
+    var saved: ?terminal.Terminal.Resize = null;
+    if (std.mem.startsWith(u8, bytes, header_prefix)) {
+        if (std.mem.indexOfScalar(u8, bytes, '\n')) |nl| {
+            body = bytes[nl + 1 ..];
+            saved = parseSize(bytes[header_prefix.len..nl]);
+        }
+    }
+
+    if (saved) |size| try t.resize(alloc, size);
+    {
+        var s = t.vtStream();
+        defer s.deinit();
+        s.nextSlice(body);
+    }
+    if (saved != null) try t.resize(alloc, own);
+}
+
+/// Parses "120x40". A zero or malformed size gives null, so the text is
+/// drawn at the current size instead.
+fn parseSize(text: []const u8) ?terminal.Terminal.Resize {
+    const x = std.mem.indexOfScalar(u8, text, 'x') orelse return null;
+    const cols = std.fmt.parseInt(u16, text[0..x], 10) catch return null;
+    const rows = std.fmt.parseInt(u16, text[x + 1 ..], 10) catch return null;
+    if (cols == 0 or rows == 0) return null;
+    return .{ .cols = cols, .rows = rows };
 }
 
 fn testTerminal(cols: u16, rows: u16) !Terminal {
@@ -93,7 +128,7 @@ fn roundTrip(t: *Terminal, cols: u16, rows: u16) !Terminal {
 
     var t2 = try testTerminal(cols, rows);
     errdefer t2.deinit(alloc);
-    replay(&t2, bytes);
+    try replay(alloc, &t2, bytes);
     return t2;
 }
 
@@ -281,4 +316,43 @@ test "restore of a pane with only an idle prompt is empty" {
     const bytes = try dump(alloc, &t1);
     defer alloc.free(bytes);
     try testing.expectEqual(0, bytes.len);
+}
+
+test "restore replays at the saved width" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    // Like a prompt that moves the cursor to put text at the right edge.
+    var t1 = try testTerminal(100, 10);
+    defer t1.deinit(alloc);
+    var s = t1.vtStream();
+    defer s.deinit();
+    s.nextSlice("L\x1b[90GR\r\n");
+
+    const bytes = try dump(alloc, &t1);
+    defer alloc.free(bytes);
+
+    // The new pane starts narrower, then grows to its real width.
+    var t2 = try testTerminal(60, 10);
+    defer t2.deinit(alloc);
+    try replay(alloc, &t2, bytes);
+    try testing.expectEqual(60, t2.cols);
+    try testing.expectEqual(10, t2.rows);
+
+    try t2.resize(alloc, .{ .cols = 100, .rows = 10 });
+    const cell = t2.screens.active.pages.getCell(.{ .screen = .{ .x = 89, .y = 0 } }).?;
+    try testing.expectEqual('R', cell.cell.codepoint());
+}
+
+test "restore replays text saved without a size" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var t2 = try testTerminal(80, 24);
+    defer t2.deinit(alloc);
+    try replay(alloc, &t2, "hello\r\n");
+
+    const text = try screenText(&t2);
+    defer alloc.free(text);
+    try testing.expect(std.mem.startsWith(u8, text, "hello"));
 }

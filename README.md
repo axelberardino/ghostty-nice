@@ -12,29 +12,61 @@ the fast and native terminal emulator. For everything about Ghostty itself
 [ghostty.org](https://ghostty.org) and
 [github.com/ghostty-org/ghostty](https://github.com/ghostty-org/ghostty).
 
-The fork adds a few macOS tweaks on top of the Ghostty 1.4.0 release:
+The fork adds a few macOS tweaks on top of the Ghostty 1.4.0 release.
+
+### Tab bar
 
 * A custom tab bar in the style of the iTerm2 "Dark" theme. Tabs are square,
-  share the width of the window and are 22 points high.
-* Colored tabs. A tab color fills the whole tab, with a dark version of the
-  iTerm2 palette. Unselected tabs and inactive windows show a duller color.
-* Tabs that report work in progress show a blue glow moving along the top
-  of the tab.
-* No close button and no new tab button in the tab bar. Tabs close when their
-  shell exits, and new tabs come from the keyboard shortcut.
-* Drag to reorder tabs, and a right click menu to rename, color or close them.
+  share the width of the window and are 22 points high. The bar only shows
+  when a window has two tabs or more.
+* Each tab shows its title with its keyboard shortcut on the right. The
+  selected tab has white text and the other tabs have darker text, so the
+  selected one stands out. There is no outline around the selected tab.
+* Colored tabs. A tab color fills the whole tab, with the iTerm2 palette
+  darkened close to black: red, orange, yellow, green, teal, blue and purple.
+  Unselected tabs and inactive windows show a duller color.
+* No close button and no new tab button. Tabs close when their shell exits
+  or with the close shortcut, and new tabs come from the new tab shortcut.
+* Drag to reorder tabs. A right click opens a menu to close tabs, move a tab
+  to a new window, rename it or pick its color. A double click renames it.
+
+### Work in progress
+
+* A tab where a program reports work in progress (the OSC 9;4 sequence, which
+  Claude Code sends while it works) shows a dark blue line with a light blue
+  glow moving from left to right along the top of the tab. It shows even when
+  the tab is in the background.
+* A percentage fills the line from the left. An error is red and a pause is
+  yellow.
+
+### Restored pane text
+
+* With `custom-window-save-state-scrollback = true`, each pane gets its text
+  back, with its colors, when windows are restored after a normal quit, like
+  iTerm2. A new prompt starts under the old text. Running programs do not
+  come back. For a pane showing a full screen program such as an editor, the
+  shell text under it is kept.
+* The prompt a shell was sitting at when Ghostty quit is not kept, so it does
+  not show up twice. The text is drawn back at the size it was saved at, so
+  prompts with right aligned parts keep their layout.
+* The text is saved as files in a `screens` folder in Ghostty's Application
+  Support folder, readable only by the user. A file stays until the next
+  normal quit, so a crash still brings back the text of the last quit.
+  Turning the option off deletes the files at the next launch.
+
+### Other
+
 * Updates are turned off, so the official update cannot replace this build.
+
+### Options
 
 Options added by this fork start with `custom-`:
 
 * `custom-split-divider-horizontal-color` sets the color of the line between
   panes stacked on top of each other. Without it, `split-divider-color` is
   used for both kinds of dividers.
-* `custom-window-save-state-scrollback = true` brings back the text of each
-  pane, with its colors, when windows are restored after a normal quit. A
-  new prompt starts under the old text. Running programs do not come back.
-  The text is saved as files in Ghostty's Application Support folder. It is
-  off by default.
+* `custom-window-save-state-scrollback` turns restored pane text on. It is
+  off by default and only works when `window-save-state` brings windows back.
 
 ## Building
 

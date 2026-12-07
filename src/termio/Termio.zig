@@ -367,7 +367,7 @@ fn restoreFile(self: *Termio, path: []const u8) !void {
         termio.restore.max_file_bytes,
     );
     defer self.alloc.free(contents);
-    termio.restore.replay(&self.terminal, contents);
+    try termio.restore.replay(self.alloc, &self.terminal, contents);
 }
 
 pub fn deinit(self: *Termio) void {
