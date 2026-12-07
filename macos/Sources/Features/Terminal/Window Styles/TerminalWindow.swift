@@ -170,7 +170,8 @@ class TerminalWindow: NSWindow {
                 updateAccessory.layoutAttribute = .right
                 updateAccessory.view = NonDraggableHostingView(rootView: UpdateAccessoryView(
                     viewModel: viewModel,
-                    model: appDelegate.updateViewModel
+                    model: appDelegate.updateViewModel,
+                    notice: appDelegate.releaseNotice
                 ))
                 addTitlebarAccessoryViewController(updateAccessory)
                 updateAccessory.view.translatesAutoresizingMaskIntoConstraints = false
@@ -834,12 +835,16 @@ extension TerminalWindow {
     struct UpdateAccessoryView: View {
         @ObservedObject var viewModel: ViewModel
         @ObservedObject var model: UpdateViewModel
+        @ObservedObject var notice: ReleaseNotice
 
         var body: some View {
             // We use the same top/trailing padding so that it hugs the same.
-            UpdatePill(model: model)
-                .padding(.top, viewModel.accessoryTopPadding)
-                .padding(.trailing, viewModel.accessoryTopPadding)
+            HStack(spacing: 6) {
+                ReleaseNoticePill(notice: notice)
+                UpdatePill(model: model)
+            }
+            .padding(.top, viewModel.accessoryTopPadding)
+            .padding(.trailing, viewModel.accessoryTopPadding)
         }
     }
 

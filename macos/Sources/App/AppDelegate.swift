@@ -150,6 +150,10 @@ class AppDelegate: NSObject,
 
     /// Manages updates
     let updateController = UpdateController()
+
+    /// Tells the user when a newer official release is out, since updates
+    /// are turned off in this fork.
+    let releaseNotice = ReleaseNotice()
     var updateViewModel: UpdateViewModel {
         updateController.viewModel
     }
@@ -228,6 +232,9 @@ class AppDelegate: NSObject,
             guard let self else { return }
             TerminalScreenRestore.cleanupAfterLaunch(config: self.ghostty.config)
         }
+
+        // Look for a newer official release now and once a day.
+        releaseNotice.start()
 
         // Check if secure input was enabled when we last quit.
         if UserDefaults.ghostty.bool(forKey: "SecureInput") != SecureInput.shared.enabled {
@@ -962,6 +969,17 @@ class AppDelegate: NSObject,
         didReceive: UNNotificationResponse,
         withCompletionHandler: () -> Void
     ) {
+        // A release notice opens the release notes. It belongs to no surface.
+        let userInfo = didReceive.notification.request.content.userInfo
+        if let notes = userInfo[ReleaseNotice.notesURLKey] as? String {
+            if didReceive.actionIdentifier == UNNotificationDefaultActionIdentifier,
+               let url = URL(string: notes) {
+                NSWorkspace.shared.open(url)
+            }
+            withCompletionHandler()
+            return
+        }
+
         ghostty.handleUserNotification(response: didReceive)
         withCompletionHandler()
     }
@@ -971,6 +989,12 @@ class AppDelegate: NSObject,
         willPresent: UNNotification,
         withCompletionHandler: (UNNotificationPresentationOptions) -> Void
     ) {
+        // A release notice shows even while Ghostty is in front.
+        if willPresent.request.content.userInfo[ReleaseNotice.notesURLKey] != nil {
+            withCompletionHandler([.banner])
+            return
+        }
+
         let shouldPresent = ghostty.shouldPresentNotification(notification: willPresent)
         let options: UNNotificationPresentationOptions = shouldPresent ? [.banner, .sound] : []
         withCompletionHandler(options)
@@ -1017,13 +1041,10 @@ class AppDelegate: NSObject,
     }
 
     @IBAction func checkForUpdates(_ sender: Any?) {
-        // Updates are turned off in this fork, see where the updater would start.
-        let alert = NSAlert()
-        alert.messageText = "Updates Are Turned Off"
-        alert.informativeText = "This Ghostty build has a custom tab bar. Updating would replace it with the official release, so updates are turned off. Rebuild from source to update."
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: "OK")
-        alert.runModal()
+        // Updates are turned off in this fork because installing one would
+        // replace it with the official release. This only says whether a
+        // newer release is out.
+        releaseNotice.check(manual: true)
     }
 
     @IBAction func newWindow(_ sender: Any?) {

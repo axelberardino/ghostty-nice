@@ -57,6 +57,12 @@ The fork adds a few macOS tweaks on top of the Ghostty 1.4.0 release.
 ### Other
 
 * Updates are turned off, so the official update cannot replace this build.
+  Instead, Ghostty checks the official release feed at launch and once a day.
+  When a stable release is newer than the version the fork is built on (the
+  version in `build.zig.zon`), it sends one macOS notification for that
+  release and shows a pill in the title bar until the fork is rebuilt on it.
+  Both open the release notes. "Check for Updates" runs the same check and
+  says whether the fork is up to date. Nothing is ever downloaded.
 
 ### Options
 
