@@ -26,6 +26,36 @@ final class CustomTabBarView: NSView {
 
     private static let titleFont = NSFont.systemFont(ofSize: 11)
 
+    /// Side of the clickable square that holds a tab's state icon, at the left
+    /// of the tab where a close button used to be.
+    static let markSize: CGFloat = 14
+
+    /// Space between the tab's left edge and the state icon.
+    private static let markLeading: CGFloat = 5
+
+    /// Space kept between the state icon and the title.
+    private static let markSpacing: CGFloat = 4
+
+    /// The clickable square of a tab's state icon, centered vertically and
+    /// kept inside the tab even when the tab is very narrow.
+    static func markRect(in tab: NSRect) -> NSRect {
+        let square = NSRect(
+            x: tab.minX + markLeading,
+            y: tab.midY - markSize / 2,
+            width: markSize,
+            height: markSize)
+        return square.intersection(tab)
+    }
+
+    /// How far the title stays from both tab edges, so it stays centered. The
+    /// right side reserves room for the shortcut, and the left side at least
+    /// room for the state icon. Tabs with a shortcut already reserve more than
+    /// the icon needs, so the icon does not move their title.
+    static func titleInset(tab: NSRect, titleMaxX: CGFloat) -> CGFloat {
+        let markRoom = markRect(in: tab).maxX - tab.minX + markSpacing
+        return max(tabInnerMargin, tab.maxX - titleMaxX, markRoom)
+    }
+
     /// The window this bar is drawn in.
     weak var hostWindow: TerminalWindow?
 
@@ -261,8 +291,7 @@ final class CustomTabBarView: NSView {
             .foregroundColor: textColor,
             .paragraphStyle: paragraph,
         ]
-        let titleMinX = rect.minX + Self.tabInnerMargin
-        let inset = max(titleMinX - rect.minX, rect.maxX - titleMaxX)
+        let inset = Self.titleInset(tab: rect, titleMaxX: titleMaxX)
         let lineHeight = ceil(Self.titleFont.ascender - Self.titleFont.descender + Self.titleFont.leading)
         let titleRect = NSRect(
             x: rect.minX + inset,
@@ -272,9 +301,45 @@ final class CustomTabBarView: NSView {
         NSAttributedString(string: window.title, attributes: attributes)
             .draw(with: titleRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
 
+        if let mark = (window as? TerminalWindow)?.tabMark {
+            Self.drawMark(mark, in: Self.markRect(in: rect), active: active)
+        }
+
         if let report = Self.progress(for: window) {
             drawProgress(report, in: rect, active: active)
         }
+    }
+
+    /// Draws a tab's state icon. "none" draws nothing, but its square still
+    /// takes clicks. The icon is dimmed in an inactive window, like the text.
+    private static func drawMark(_ mark: TerminalTabMark, in square: NSRect, active: Bool) {
+        let symbol: String
+        let color: NSColor
+        switch mark {
+        case .none: return
+        case .on: (symbol, color) = ("circle.fill", .systemGreen)
+        case .wait: (symbol, color) = ("clock.fill", .systemOrange)
+        case .off: (symbol, color) = ("circle", NSColor(white: 1, alpha: 0.35))
+        }
+
+        let config = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
+        guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config) else { return }
+
+        let size = image.size
+        let target = NSRect(
+            x: square.midX - size.width / 2,
+            y: square.midY - size.height / 2,
+            width: size.width,
+            height: size.height)
+        image.draw(
+            in: target,
+            from: .zero,
+            operation: .sourceOver,
+            fraction: active ? 1 : 0.5,
+            respectFlipped: true,
+            hints: nil)
     }
 
     /// Draws the progress line along the top of a tab. Work with no known end
@@ -450,6 +515,18 @@ final class CustomTabBarView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         guard let index = tabIndex(atX: point.x) else { return }
         let windows = tabWindows
+
+        // A click on the state icon only moves the tab to its next state. It
+        // does not select, drag or rename the tab, whatever the click count,
+        // so a background tab can be marked without leaving the current one.
+        let tab = tabRect(slot: index, count: windows.count)
+        if Self.markRect(in: tab).contains(point),
+           let terminal = windows[index] as? TerminalWindow {
+            press = nil
+            terminal.tabMark = terminal.tabMark.next
+            needsDisplay = true
+            return
+        }
 
         // A double click on a tab renames it, like double clicking a native tab.
         if event.clickCount == 2 {

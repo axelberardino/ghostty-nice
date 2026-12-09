@@ -83,6 +83,17 @@ class TerminalWindow: NSWindow {
         }
     }
 
+    /// The state icon at the left of this window's tab. Setting it redraws
+    /// the tab bar and marks the window's restorable state as dirty, so the
+    /// state comes back after a restart.
+    var tabMark: TerminalTabMark = .none {
+        didSet {
+            guard tabMark != oldValue else { return }
+            invalidateRestorableState()
+            Self.scheduleCustomTabBarRefresh()
+        }
+    }
+
     // MARK: NSWindow Overrides
 
     override var contentView: NSView? {

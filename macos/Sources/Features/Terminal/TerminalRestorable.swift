@@ -76,6 +76,9 @@ final class TerminalRestorableState: TerminalRestorable {
     var titleOverride: String? {
         internalState.titleOverride
     }
+    var tabMark: TerminalTabMark? {
+        internalState.tabMark
+    }
 
     /// Internal State we use to perform unit tests
     ///
@@ -166,6 +169,10 @@ class TerminalWindowRestoration: NSObject, NSWindowRestoration {
         // Restore our tab color and avoid unnecessary `invalidateRestorableState` calls
         if let tabColor = state.tabColor {
             (window as? TerminalWindow)?.tabColor = tabColor
+        }
+
+        if let tabMark = state.tabMark {
+            (window as? TerminalWindow)?.tabMark = tabMark
         }
 
         // Restore the tab title override

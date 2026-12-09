@@ -27,6 +27,11 @@ The fork adds a few macOS tweaks on top of the Ghostty 1.4.0 release.
   Unselected tabs and inactive windows show a duller color.
 * No close button and no new tab button. Tabs close when their shell exits
   or with the close shortcut, and new tabs come from the new tab shortcut.
+* A state icon at the left of each tab, where the close button used to be.
+  A click on it moves through four states: none (nothing shown, the
+  default), on (a green dot), wait (an amber clock) and off (a faint
+  circle). The click only changes the icon and does not switch tabs. The
+  state comes back after a restart.
 * Drag to reorder tabs. A right click opens a menu to close tabs, move a tab
   to a new window, rename it or pick its color. A double click renames it.
 
