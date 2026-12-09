@@ -65,11 +65,16 @@ fn contentEnd(screen: *const terminal.Screen) ?terminal.Pin {
     const prompt = prompts.next() orelse return all_end;
 
     // A command that printed output after the prompt is still running, or
-    // was interrupted, so its prompt and output are kept.
+    // was interrupted, so its prompt and output are kept. Only visible text
+    // counts. A program that pads its rows with spaces, such as Claude Code,
+    // can leave those spaces under a prompt that skips its middle with a
+    // cursor move, and they must not make an idle prompt look busy.
     var rows = prompt.rowIterator(.right_down, null);
     while (rows.next()) |row| {
         for (row.cells(.all)) |cell| {
-            if (cell.semantic_content == .output and !cell.isEmpty()) return all_end;
+            if (cell.semantic_content == .output and
+                cell.hasText() and
+                cell.codepoint() != ' ') return all_end;
         }
     }
 
@@ -268,6 +273,34 @@ test "restore drops the idle prompt at the end" {
     try testing.expect(std.mem.indexOf(u8, text, "old prompt $ ls") != null);
     try testing.expect(std.mem.indexOf(u8, text, "file1") != null);
     try testing.expect(std.mem.indexOf(u8, text, "two line") == null);
+    try testing.expect(std.mem.indexOf(u8, text, "╰─❯") == null);
+}
+
+test "restore drops the idle prompt over spaces left by a program" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var t1 = try testTerminal(40, 24);
+    defer t1.deinit(alloc);
+    var s = t1.vtStream();
+    defer s.deinit();
+    s.nextSlice("\x1b]133;A\x07$ \x1b]133;B\x07claude\r\n");
+    // Like a full screen program on the primary screen: it pads its rows
+    // with spaces, then goes back up before it exits.
+    const pad: [40]u8 = @splat(' ');
+    s.nextSlice("\x1b]133;C\x07bye\r\n");
+    s.nextSlice(&pad);
+    s.nextSlice("\r\n");
+    s.nextSlice(&pad);
+    s.nextSlice("\x1b[2A\r\n");
+    // The prompt jumps over the middle of its rows with a cursor move, so
+    // the program's spaces stay under it.
+    s.nextSlice("\x1b]133;D\x07\x1b]133;A\x07╭─\x1b[30C─╮\r\n╰─❯ \x1b[30C─╯\x1b]133;B\x07");
+
+    const text = try restoredText(&t1);
+    defer alloc.free(text);
+    try testing.expect(std.mem.indexOf(u8, text, "bye") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "╭─") == null);
     try testing.expect(std.mem.indexOf(u8, text, "╰─❯") == null);
 }
 
