@@ -204,6 +204,14 @@ extension Ghostty {
             return v
         }
 
+        var focusClickThrough: Bool {
+            guard let config = self.config else { return false }
+            var v = false
+            let key = "custom-focus-click-through"
+            _ = ghostty_config_get(config, &v, key, UInt(key.lengthOfBytes(using: .utf8)))
+            return v
+        }
+
         var shouldQuitAfterLastWindowClosed: Bool {
             guard let config = self.config else { return true }
             var v = false

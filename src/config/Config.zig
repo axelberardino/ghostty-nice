@@ -2474,6 +2474,18 @@ keybind: Keybinds = .{},
 /// Default is false.
 @"focus-follows-mouse": bool = false,
 
+/// Whether a click on a pane that is not focused also counts as a normal
+/// click. By default, in a window that is already active, that click only
+/// moves the focus to the pane and is thrown away, so a drag that starts
+/// with it selects nothing. With this on, the click focuses the pane and
+/// also starts a selection, like iTerm2. A program in that pane that reads
+/// the mouse, such as an editor with mouse support, also gets the click.
+///
+/// This option is added by this fork, so it starts with `custom-`.
+///
+/// macOS only.
+@"custom-focus-click-through": bool = false,
+
 /// Whether to allow programs running in the terminal to read/write to the
 /// system clipboard (OSC 52, for googling). The default is to allow clipboard
 /// reading after prompting the user and allow writing unconditionally.
@@ -11422,14 +11434,17 @@ test "custom options parse" {
     var cfg = try Config.default(alloc);
     defer cfg.deinit();
     try testing.expect(!cfg.@"custom-window-save-state-scrollback");
+    try testing.expect(!cfg.@"custom-focus-click-through");
 
     var it: TestIterator = .{ .data = &.{
         "--custom-window-save-state-scrollback=true",
+        "--custom-focus-click-through=true",
         "--custom-split-divider-horizontal-color=#54401a",
     } };
     try cfg.loadIter(alloc, &it);
     try testing.expect(cfg._diagnostics.empty());
     try testing.expect(cfg.@"custom-window-save-state-scrollback");
+    try testing.expect(cfg.@"custom-focus-click-through");
     try testing.expectEqual(
         Color{ .r = 0x54, .g = 0x40, .b = 0x1a },
         cfg.@"custom-split-divider-horizontal-color".?,

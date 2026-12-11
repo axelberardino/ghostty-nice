@@ -713,8 +713,13 @@ extension Ghostty {
 
             // If our window/app is already focused, then this click is only
             // being used to transfer split focus. Consume it so it does not
-            // get forwarded to the terminal as a mouse click.
-            if NSApp.isActive && window.isKeyWindow {
+            // get forwarded to the terminal as a mouse click, unless the user
+            // asked for focus clicks to go through.
+            if Self.consumesFocusClick(
+                appActive: NSApp.isActive,
+                keyWindow: window.isKeyWindow,
+                clickThrough: derivedConfig.focusClickThrough
+            ) {
                 window.makeFirstResponder(self)
                 suppressNextLeftMouseUp = true
                 return nil
@@ -727,6 +732,15 @@ extension Ghostty {
             // focus the window and dispatch events. If you return nil here then
             // nobody gets a windowDidBecomeKey event and so on.
             return event
+        }
+
+        /// Whether a click that moves focus to this pane is thrown away instead
+        /// of reaching the terminal. Only a click inside an active window is,
+        /// since a click that activates the window must reach AppKit. With
+        /// `custom-focus-click-through`, the click also reaches the terminal,
+        /// so a drag that starts with it selects text right away.
+        nonisolated static func consumesFocusClick(appActive: Bool, keyWindow: Bool, clickThrough: Bool) -> Bool {
+            appActive && keyWindow && !clickThrough
         }
 
         private func localEventKeyUp(_ event: NSEvent) -> NSEvent? {
@@ -1868,6 +1882,7 @@ extension Ghostty {
             let windowTitleFontFamily: String?
             let windowAppearance: NSAppearance?
             let scrollbar: Ghostty.Config.Scrollbar
+            let focusClickThrough: Bool
 
             init() {
                 self.backgroundColor = Color(NSColor.windowBackgroundColor)
@@ -1877,6 +1892,7 @@ extension Ghostty {
                 self.windowTitleFontFamily = nil
                 self.windowAppearance = nil
                 self.scrollbar = .system
+                self.focusClickThrough = false
             }
 
             init(_ config: Ghostty.Config) {
@@ -1887,6 +1903,7 @@ extension Ghostty {
                 self.windowTitleFontFamily = config.windowTitleFontFamily
                 self.windowAppearance = .init(ghosttyConfig: config)
                 self.scrollbar = config.scrollbar
+                self.focusClickThrough = config.focusClickThrough
             }
         }
 

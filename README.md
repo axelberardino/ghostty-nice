@@ -76,6 +76,10 @@ Options added by this fork start with `custom-`:
 * `custom-split-divider-horizontal-color` sets the color of the line between
   panes stacked on top of each other. Without it, `split-divider-color` is
   used for both kinds of dividers.
+* `custom-focus-click-through` lets the click that focuses another pane
+  also count as a normal click, like iTerm2, so a drag selects text right
+  away. Off by default. A program in that pane that reads the mouse also
+  gets the click.
 * `custom-window-save-state-scrollback` turns restored pane text on. It is
   off by default and only works when `window-save-state` brings windows back.
 
